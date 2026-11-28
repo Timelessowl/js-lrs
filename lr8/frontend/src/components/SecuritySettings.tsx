@@ -2,10 +2,14 @@ import { paths } from "../routes";
 import { Alert, Button, Divider, Stack, Typography } from "@mui/material";
 import GoogleIcon from "@mui/icons-material/Google";
 import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
+import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
+import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
 import { useEffect, useState, type ReactNode } from "react";
-import { LoginMethod } from "../types";
+import { api, errorMessage } from "../api";
 import type { SecurityData } from "../types";
-import * as Storage from "../storage";
+import { Form } from "./Form";
+import { CodeField } from "./Fields";
+import { GoogleSignIn } from "./GoogleSignIn";
 
 function MethodRow({
   label,
@@ -38,84 +42,45 @@ function MethodRow({
   );
 }
 
+/** SECURITY-01..03 and API-11: password, passkey, Google and two-factor settings. */
 export function SecuritySettings() {
   const [security, setSecurity] = useState<SecurityData>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<LoginMethod | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [twoFactorForm, setTwoFactorForm] = useState(false);
+
   async function refresh() {
-    setSecurity(Storage.securityData(await Storage.loadStore()));
     setError("");
+    setSecurity(await api<SecurityData>("GET", "/security"));
   }
   useEffect(() => {
-    refresh().catch((failure) =>
-      setError(
-        failure instanceof Error ? failure.message : "Произошла ошибка.",
-      ),
-    );
+    refresh().catch((failure) => setError(errorMessage(failure)));
   }, []);
-  async function togglePasskey() {
-    setBusy(LoginMethod.Passkey);
+
+  async function run(name: string, action: () => Promise<SecurityData>) {
+    setBusy(name);
     setError("");
     try {
-      const state = await Storage.loadStore();
-      const user = Storage.requireUser(state);
-      if (state.data.passkeyUserId === user.id) {
-        if (!user.passwordHash && !user.googleSubject)
-          throw new Error("Нельзя удалить последний способ входа.");
-        delete state.data.passkeyUserId;
-      } else {
-        if (state.data.passkeyUserId)
-          throw new Error(
-            "Ключ доступа уже добавлен для другого аккаунта в этом браузере.",
-          );
-        state.data.passkeyUserId = user.id;
-      }
-      Storage.saveData(state.data);
-      setSecurity(Storage.securityData(state));
+      setSecurity(await action());
     } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : "Произошла ошибка.",
-      );
+      setError(errorMessage(failure));
     } finally {
       setBusy(null);
     }
   }
-  async function toggleGoogle() {
-    setBusy(LoginMethod.Google);
-    setError("");
-    try {
-      const state = await Storage.loadStore();
-      const user = Storage.requireUser(state);
-      if (user.googleSubject) {
-        if (!user.passwordHash && state.data.passkeyUserId !== user.id)
-          throw new Error("Нельзя удалить последний способ входа.");
-        delete user.googleSubject;
-      } else {
-        if (
-          state.data.accounts.some(
-            (account) =>
-              account.googleSubject === Storage.googleAccount.subject,
-          )
-        ) {
-          throw new Error(
-            "Этот аккаунт Google уже привязан к другому пользователю.",
-          );
-        }
-        user.googleSubject = Storage.googleAccount.subject;
-      }
-      Storage.saveData(state.data);
-      setSecurity(Storage.securityData(state));
-    } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : "Произошла ошибка.",
-      );
-    } finally {
-      setBusy(null);
-    }
-  }
-  const hasPassword = security?.loginMethods.includes(LoginMethod.Password);
-  const hasPasskey = security?.loginMethods.includes(LoginMethod.Passkey);
-  const hasGoogle = security?.loginMethods.includes(LoginMethod.Google);
+
+  // API-09: add a passkey (browser prompt), or remove it.
+  const togglePasskey = () => run("passkey", async () => {
+    if (hasPasskey) return api<SecurityData>("DELETE", "/passkey");
+    const optionsJSON = await api<PublicKeyCredentialCreationOptionsJSON>("POST", "/passkey/register/options");
+    const response = await startRegistration({ optionsJSON });
+    return api<SecurityData>("POST", "/passkey/register", { response });
+  });
+  const unlinkGoogle = () => run("google", () => api<SecurityData>("DELETE", "/google/link"));
+
+  const hasPassword = security?.loginMethods.includes("password");
+  const hasPasskey = security?.loginMethods.includes("passkey");
+  const hasGoogle = security?.loginMethods.includes("google");
   const onlyMethod = security?.loginMethods.length === 1;
   return (
     <section aria-labelledby="security-heading">
@@ -136,7 +101,7 @@ export function SecuritySettings() {
           <MethodRow label="Passkey" icon={<KeyRoundedIcon />}>
             <Button
               variant="outlined"
-              loading={busy === LoginMethod.Passkey}
+              loading={busy === "passkey"}
               disabled={busy !== null || (hasPasskey && onlyMethod)}
               onClick={togglePasskey}
               sx={{ minWidth: 96 }}
@@ -145,39 +110,61 @@ export function SecuritySettings() {
             </Button>
           </MethodRow>
           <MethodRow label="Google" icon={<GoogleIcon />}>
-            {hasGoogle && (
+            {hasGoogle ? (
+              <>
+                <Typography variant="body2" color="text.secondary">
+                  Привязан
+                </Typography>
+                <Button
+                  variant="outlined"
+                  loading={busy === "google"}
+                  disabled={busy !== null || onlyMethod}
+                  onClick={unlinkGoogle}
+                  sx={{ minWidth: 96 }}
+                >
+                  Отвязать
+                </Button>
+              </>
+            ) : (
+              <GoogleSignIn mode="link" onLinked={setSecurity} />
+            )}
+          </MethodRow>
+          <MethodRow label="Двухфакторная аутентификация" icon={<ShieldRoundedIcon />}>
+            {security.twoFactor && (
               <Typography variant="body2" color="text.secondary">
-                Привязан
+                Включена
               </Typography>
             )}
             <Button
               variant="outlined"
-              loading={busy === LoginMethod.Google}
-              disabled={busy !== null || (hasGoogle && onlyMethod)}
-              onClick={toggleGoogle}
+              disabled={busy !== null}
+              onClick={() => setTwoFactorForm((open) => !open)}
               sx={{ minWidth: 96 }}
             >
-              {hasGoogle ? "Отвязать" : "Настроить"}
+              {security.twoFactor ? "Отключить" : "Включить"}
             </Button>
           </MethodRow>
         </Stack>
+      )}
+      {security && twoFactorForm && (
+        <Form
+          label={security.twoFactor ? "Отключить" : "Включить"}
+          onSubmit={async (values) => {
+            setSecurity(await api<SecurityData>(security.twoFactor ? "DELETE" : "POST", "/2fa", {
+              code: values.get("code"),
+            }));
+            setTwoFactorForm(false);
+          }}
+        >
+          <CodeField />
+        </Form>
       )}
       {error && (
         <>
           <Alert severity="error" sx={{ mt: 2 }}>
             {error}
           </Alert>
-          <Button
-            onClick={() => {
-              refresh().catch((failure) =>
-                setError(
-                  failure instanceof Error
-                    ? failure.message
-                    : "Произошла ошибка.",
-                ),
-              );
-            }}
-          >
+          <Button onClick={() => refresh().catch((failure) => setError(errorMessage(failure)))}>
             Повторить
           </Button>
         </>

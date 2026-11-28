@@ -1,94 +1,109 @@
-import { Alert, Button, IconButton, Stack } from "@mui/material";
-import GoogleIcon from "@mui/icons-material/Google";
-import { useState } from "react";
-import { paths } from "../routes";
-import * as Utils from "../utils";
-import * as Storage from "../storage";
+import { Alert, Stack, Typography } from "@mui/material";
+import { useEffect, useRef, useState } from "react";
+import { googleScriptUrl } from "../constants";
+import { afterSignIn, api, ApiError, errorMessage } from "../api";
+import type { SecurityData, SignInResult } from "../types";
 
+let scriptLoading: Promise<void> | undefined;
+
+function loadGoogleScript() {
+  scriptLoading ??= new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = googleScriptUrl;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      scriptLoading = undefined;
+      reject(new Error("Не удалось загрузить вход через Google."));
+    };
+    document.head.append(script);
+  });
+  return scriptLoading;
+}
+
+/**
+ * Google's official button (Google Identity Services). The ID token goes to the backend,
+ * which verifies it. mode="link" attaches Google to the signed-in account (API-08).
+ */
 export function GoogleSignIn({
+  mode = "login",
   remember = false,
   iconOnly = false,
+  onLinked,
 }: {
+  mode?: "login" | "link";
   remember?: boolean;
   iconOnly?: boolean;
+  onLinked?: (security: SecurityData) => void;
 }) {
+  const container = useRef<HTMLDivElement>(null);
+  const latest = useRef({ remember, onLinked });
+  latest.current = { remember, onLinked };
+  // Each attempt needs a fresh nonce from the backend, so the button is re-created after every try.
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function signIn() {
-    setBusy(true);
-    setError("");
-    try {
-      const state = await Storage.loadStore();
-      let user = state.data.accounts.find(
-        (user) => user.googleSubject === Storage.googleAccount.subject,
-      );
-      if (!user) {
-        const profile = Utils.validProfile({
-          ...Storage.googleAccount.profile,
-          username: Utils.availableUsername(
-            state.data.accounts,
-            Storage.googleAccount.profile.email,
-          ),
-        });
-        user = {
-          ...profile,
-          id: crypto.randomUUID(),
-          passwordHash: null,
-          googleSubject: Storage.googleAccount.subject,
-        };
-        state.data.accounts.push(user);
-        Storage.saveData(state.data);
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function handleCredential({ credential }: google.accounts.id.CredentialResponse) {
+      setBusy(true);
+      setError("");
+      try {
+        if (mode === "link") {
+          latest.current.onLinked?.(await api<SecurityData>("POST", "/google/link", { credential }));
+        } else {
+          afterSignIn(await api<SignInResult>("POST", "/google", {
+            credential,
+            remember: latest.current.remember,
+          }));
+          return;
+        }
+      } catch (failure) {
+        setError(errorMessage(failure));
+      } finally {
+        setBusy(false);
       }
-      Storage.signIn(user.id, remember);
-      location.replace(paths.profile);
-    } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : "Произошла ошибка.",
-      );
-    } finally {
-      setBusy(false);
+      setAttempt((value) => value + 1);
     }
+    Promise.all([
+      api<{ clientId: string; nonce: string }>("GET", "/google/config"),
+      loadGoogleScript(),
+    ]).then(([config]) => {
+      if (!active || !container.current) return;
+      google.accounts.id.initialize({
+        client_id: config.clientId,
+        nonce: config.nonce,
+        callback: (response) => void handleCredential(response),
+      });
+      container.current.replaceChildren();
+      google.accounts.id.renderButton(container.current, iconOnly
+        ? { type: "icon", shape: "circle", size: "large" }
+        : { type: "standard", theme: "outline", size: "large", shape: "rectangular", locale: "ru",
+            text: mode === "link" ? "continue_with" : "signin_with" });
+    }).catch((failure) => {
+      if (!active) return;
+      // 503: GOOGLE_CLIENT_ID is not set on the backend.
+      if (failure instanceof ApiError && failure.status === 503) setUnavailable(true);
+      else setError(errorMessage(failure));
+    });
+    return () => {
+      active = false;
+    };
+  }, [attempt, iconOnly, mode]);
+
+  if (unavailable) {
+    return (
+      <Typography variant="body2" color="text.secondary" sx={iconOnly || mode === "link" ? undefined : { mt: 2 }}>
+        Вход через Google не настроен.
+      </Typography>
+    );
   }
   return (
-    <Stack spacing={2} sx={iconOnly ? undefined : { mt: 2 }}>
-      {iconOnly ? (
-        <IconButton
-          type="button"
-          aria-label="Войти через Google"
-          disabled={busy}
-          onClick={signIn}
-          sx={{
-            width: 48,
-            height: 48,
-            border: 1,
-            borderColor: "divider",
-            borderRadius: "50%",
-            color: "text.primary",
-          }}
-        >
-          <GoogleIcon />
-        </IconButton>
-      ) : (
-        <Button
-          variant="outlined"
-          startIcon={<GoogleIcon />}
-          disabled={busy}
-          onClick={signIn}
-          sx={{
-            alignSelf: "flex-start",
-            display: busy ? "none" : "inline-flex",
-            width: 208,
-            height: 40,
-            borderRadius: "4px",
-            borderColor: "#747775",
-            color: "#1f1f1f",
-            fontFamily: "Google Sans, Arial, sans-serif",
-          }}
-        >
-          Войти через Google
-        </Button>
-      )}
-      {busy && !iconOnly && <p role="status">Подтверждение входа…</p>}
+    <Stack spacing={1} sx={iconOnly || mode === "link" ? undefined : { mt: 2 }}>
+      <div ref={container} aria-label="Войти через Google" style={{ minHeight: 40 }} />
+      {busy && <p role="status">Подтверждение входа…</p>}
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
   );

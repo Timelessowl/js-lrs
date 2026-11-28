@@ -1,4 +1,7 @@
-import * as Utils from "../utils";
+import { limits } from "../constants";
+import { IconButton, Stack } from "@mui/material";
+import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
+import { useState } from "react";
 import { TextField, type TextFieldProps } from "@mui/material";
 import type { ProfileData } from "../types";
 
@@ -22,14 +25,6 @@ export function PasswordField({
       type="password"
       required
       autoComplete={current ? "current-password" : "new-password"}
-      slotProps={{
-        htmlInput: current
-          ? {}
-          : {
-              minLength: Utils.limits.passwordMin,
-              maxLength: Utils.limits.passwordMax,
-            },
-      }}
     />
   );
 }
@@ -45,8 +40,8 @@ export function ProfileFields({ value }: { value?: ProfileData }) {
         autoComplete="username"
         slotProps={{
           htmlInput: {
-            minLength: Utils.limits.usernameMin,
-            maxLength: Utils.limits.usernameMax,
+            minLength: limits.usernameMin,
+            maxLength: limits.usernameMax,
           },
         }}
       />
@@ -56,14 +51,14 @@ export function ProfileFields({ value }: { value?: ProfileData }) {
         defaultValue={value?.firstName}
         required
         autoComplete="given-name"
-        slotProps={{ htmlInput: { maxLength: Utils.limits.nameMax } }}
+        slotProps={{ htmlInput: { maxLength: limits.nameMax } }}
       />
       <Field
         name="lastName"
         label="Фамилия"
         defaultValue={value?.lastName}
         autoComplete="family-name"
-        slotProps={{ htmlInput: { maxLength: Utils.limits.nameMax } }}
+        slotProps={{ htmlInput: { maxLength: limits.nameMax } }}
       />
       <Field
         name="phone"
@@ -71,7 +66,7 @@ export function ProfileFields({ value }: { value?: ProfileData }) {
         defaultValue={value?.phone}
         type="tel"
         autoComplete="tel"
-        slotProps={{ htmlInput: { maxLength: Utils.limits.phoneMax } }}
+        slotProps={{ htmlInput: { maxLength: limits.phoneMax } }}
       />
       <EmailField defaultValue={value?.email} />
     </>
@@ -87,7 +82,7 @@ export function EmailField({ defaultValue }: { defaultValue?: string }) {
       required
       autoComplete="email"
       defaultValue={defaultValue}
-      slotProps={{ htmlInput: { maxLength: Utils.limits.emailMax } }}
+      slotProps={{ htmlInput: { maxLength: limits.emailMax } }}
     />
   );
 }
@@ -103,10 +98,36 @@ export function CodeField() {
         htmlInput: {
           inputMode: "numeric",
           pattern: "[0-9]{6}",
-          maxLength: Utils.limits.confirmationCodeLength,
-          minLength: Utils.limits.confirmationCodeLength,
+          maxLength: limits.codeLength,
+          minLength: limits.codeLength,
         },
       }}
     />
+  );
+}
+
+/** AUTH-09: CAPTCHA image from the backend. Remount (change `key`) to load a new one. */
+export function CaptchaField() {
+  const [version, setVersion] = useState(() => Date.now());
+  return (
+    <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+      <img
+        src={`/api/captcha?v=${version}`}
+        alt="Код с картинки"
+        width={150}
+        height={50}
+        style={{ flex: "none", border: "1px solid #d7dfea", borderRadius: 6 }}
+      />
+      <IconButton aria-label="Показать другую картинку" onClick={() => setVersion(Date.now())}>
+        <RefreshRoundedIcon />
+      </IconButton>
+      <Field
+        name="captcha"
+        label="Код с картинки"
+        required
+        autoComplete="off"
+        slotProps={{ htmlInput: { maxLength: limits.captchaMax } }}
+      />
+    </Stack>
   );
 }

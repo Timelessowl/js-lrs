@@ -12,44 +12,19 @@ export interface Account extends ProfileData {
   id: string;
 }
 
+export type LoginMethod = "password" | "passkey" | "google";
+
 export interface SecurityData {
   loginMethods: LoginMethod[];
+  twoFactor: boolean;
 }
 
-export enum LoginMethod {
-  Password = "password",
-  Passkey = "passkey",
-  Google = "google",
-}
-
-export interface StoredAccount extends Account {
-  passwordHash: string | null;
-  googleSubject?: string;
-  reset?: { token: string; expiresAt: number };
-}
-
-export interface Session {
-  userId?: string;
-  remember?: boolean;
-  expiresAt?: number;
-  registration?: {
-    profile: ProfileData;
-    passwordHash: string;
-    expiresAt: number;
-  };
-}
-
-export interface BrowserState {
-  data: {
-    accounts: StoredAccount[];
-    passkeyUserId?: string;
-  };
-  session: Session;
-}
+export type SignInResult = Account | { twoFactorRequired: true };
 
 export interface FormProps {
   children: ReactNode;
   label: string;
   onSubmit: (values: FormData) => Promise<void>;
+  onError?: () => void;
   success?: string;
 }

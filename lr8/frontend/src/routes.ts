@@ -2,6 +2,7 @@ export const paths = {
   login: "/",
   register: "/register",
   confirmRegistration: "/confirm",
+  twoFactor: "/two-factor",
   forgotPassword: "/forgot-password",
   resetPassword: "/reset-password",
   profile: "/profile",

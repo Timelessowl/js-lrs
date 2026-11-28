@@ -1,29 +1,24 @@
-import { paths } from "../routes";
 import { Alert, IconButton, Stack, Typography } from "@mui/material";
 import { useState } from "react";
 import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
+import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
+import { afterSignIn, api, errorMessage } from "../api";
+import type { SignInResult } from "../types";
 import { GoogleSignIn } from "./GoogleSignIn";
-import * as Storage from "../storage";
 
 export function OtherLoginMethods({ remember }: { remember: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // API-06: the browser offers its saved passkeys, so no username is needed.
   async function loginWithPasskey() {
     setBusy(true);
     setError("");
     try {
-      const state = await Storage.loadStore();
-      const user = state.data.accounts.find(
-        (user) => user.id === state.data.passkeyUserId,
-      );
-      if (!user) throw new Error("Ключ доступа не добавлен.");
-      Storage.signIn(user.id, remember);
-      location.replace(paths.profile);
+      const optionsJSON = await api<PublicKeyCredentialRequestOptionsJSON>("POST", "/passkey/login/options");
+      const response = await startAuthentication({ optionsJSON });
+      afterSignIn(await api<SignInResult>("POST", "/passkey/login", { response, remember }));
     } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : "Произошла ошибка.",
-      );
-    } finally {
+      setError(errorMessage(failure));
       setBusy(false);
     }
   }
@@ -46,8 +41,8 @@ export function OtherLoginMethods({ remember }: { remember: boolean }) {
           disabled={busy}
           onClick={loginWithPasskey}
           sx={{
-            width: 48,
-            height: 48,
+            width: 44,
+            height: 44,
             border: 1,
             borderColor: "divider",
             borderRadius: "50%",

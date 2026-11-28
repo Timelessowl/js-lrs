@@ -1,8 +1,40 @@
 name: lr8
 
 services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: lr8
+      POSTGRES_PASSWORD: lr8
+      POSTGRES_DB: lr8
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lr8 -d lr8"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgres://lr8:lr8@db:5432/lr8
+      SESSION_SECRET: f60c04ec174fb3b660d34338f9751197ad2cb16cbe1106d7c61d02fbcae2393b
+      GOOGLE_CLIENT_ID: 1037266250178-0f1ji9jhi8744qpsl80dof2mrr61f8ra.apps.googleusercontent.com
+      TWO_FACTOR_CODE: "000000"
+      SEED_DEMO_USER: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
   frontend:
     build: ./frontend
     ports:
       - "127.0.0.1:8088:8080"
+    depends_on:
+      - backend
     restart: unless-stopped
+
+volumes:
+  db-data:

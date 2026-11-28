@@ -1,8 +1,9 @@
 import { Alert, Button, Stack } from "@mui/material";
 import { useState, type SubmitEvent } from "react";
 import type { FormProps } from "../types";
+import { errorMessage } from "../api";
 
-export function Form({ children, label, onSubmit, success }: FormProps) {
+export function Form({ children, label, onSubmit, onError, success }: FormProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
@@ -18,9 +19,8 @@ export function Form({ children, label, onSubmit, success }: FormProps) {
       await onSubmit(values);
       setDone(true);
     } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : "Произошла ошибка.",
-      );
+      setError(errorMessage(failure));
+      onError?.();
     } finally {
       setBusy(false);
     }

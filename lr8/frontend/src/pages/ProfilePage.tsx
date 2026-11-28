@@ -3,10 +3,10 @@ import { Alert, Button, Stack, Tab, Tabs } from "@mui/material";
 import { useState } from "react";
 import type { Account } from "../types";
 import * as Utils from "../utils";
+import { api, errorMessage } from "../api";
 import { Form } from "../components/Form";
 import { ProfileFields } from "../components/Fields";
 import { SecuritySettings } from "../components/SecuritySettings";
-import * as Storage from "../storage";
 
 function General({
   account,
@@ -22,14 +22,7 @@ function General({
         label="Сохранить изменения"
         success="Данные сохранены."
         onSubmit={async (values) => {
-          const profile = Utils.validProfile(Utils.profileValues(values));
-          const state = await Storage.loadStore();
-          const user = Storage.requireUser(state);
-          Utils.ensureUnique(state.data.accounts, profile, user.id);
-          Object.assign(user, profile);
-          delete user.reset;
-          Storage.saveData(state.data);
-          onUpdate(Storage.publicProfile(user));
+          onUpdate(await api<Account>("PUT", "/profile", Utils.profileValues(values)));
         }}
       >
         <ProfileFields value={account} />
@@ -50,16 +43,14 @@ export function ProfilePage({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  function logout() {
+  async function logout() {
     setBusy(true);
     setError("");
     try {
-      Storage.saveSession({});
+      await api("POST", "/logout");
       location.replace(paths.login);
     } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : "Не удалось выйти.",
-      );
+      setError(errorMessage(failure));
       setBusy(false);
     }
   }

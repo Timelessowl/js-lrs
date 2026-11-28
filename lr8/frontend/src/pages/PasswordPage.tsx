@@ -1,9 +1,9 @@
 import { paths } from "../routes";
 import { Link } from "@mui/material";
+import { api } from "../api";
 import { Form } from "../components/Form";
 import { PasswordField } from "../components/Fields";
 import * as Utils from "../utils";
-import * as Storage from "../storage";
 
 export function PasswordPage({ adding }: { adding: boolean }) {
   return (
@@ -12,24 +12,11 @@ export function PasswordPage({ adding }: { adding: boolean }) {
       <Form
         label={adding ? "Добавить" : "Изменить"}
         onSubmit={async (values) => {
-          const passwordHash = await Utils.digestPassword(
-            values.get("password"),
-            true,
-          );
-          const currentHash = adding
+          const passwordHash = await Utils.digestPassword(values.get("password"));
+          const currentPasswordHash = adding
             ? undefined
             : await Utils.digestPassword(values.get("currentPassword"));
-          const state = await Storage.loadStore();
-          const user = Storage.requireUser(state);
-          if (adding && user.passwordHash)
-            throw new Error(
-              "Пароль уже установлен. Используйте изменение пароля.",
-            );
-          if (user.passwordHash && user.passwordHash !== currentHash)
-            throw new Error("Неверный текущий пароль.");
-          user.passwordHash = passwordHash;
-          delete user.reset;
-          Storage.saveData(state.data);
+          await api("PUT", "/password", { currentPasswordHash, passwordHash });
           location.replace(paths.profileSecurity);
         }}
       >
